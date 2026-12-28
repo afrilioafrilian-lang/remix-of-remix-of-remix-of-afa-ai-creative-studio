@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { PageHeader, FilterChips, AvailableToggle } from "@/components/studio/app-shell";
-import { useGenerate, useRemake, useUploading, PromptBox, References, probeVideo } from "@/components/studio/generator";
+import { useGenerate, useRemake, useUploading, UploadNotice, PromptBox, References, probeVideo } from "@/components/studio/generator";
 import { Button } from "@/components/ui/button";
 import { MOTION_CONTROL, motionCost, motionFamily, visibleMotionModels, pickSingle, videoLengthOk, videoModelLabel, type GenRequest, type UserAsset } from "@/lib/studio";
 import { useI18n } from "@/lib/i18n";
@@ -108,7 +108,7 @@ function Motion() {
             <div className="flex justify-between text-sm"><span className="text-muted-foreground">{t("est_cost")}</span><span data-testid="mc-cost">{t("n_credits", { n: n(unavailable ? 0 : motionCost(activeModelId!)) })}</span></div>
             <p className="mt-1 text-xs text-muted-foreground">{t("mc_flat")}</p>
           </div>
-          {uploading && <p role="status" className="text-xs text-muted-foreground">{t("upload_wait")}</p>}
+          <UploadNotice refs={[...(video ? [video] : []), ...(image ? [image] : [])]} />
           <Button size="lg" disabled={uploading || unavailable || !video || !image || prompt.length > MOTION_CONTROL.maxPromptChars} onClick={() => generate(activeModel ? videoModelLabel(activeModel, lang) : MOTION_CONTROL.name, request)}>{unavailable ? t("maintenance") : t("generate")}</Button>
         </aside>
       </div>

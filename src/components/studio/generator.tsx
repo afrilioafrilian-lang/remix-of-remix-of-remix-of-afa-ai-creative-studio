@@ -44,7 +44,7 @@ export function useGenerate() {
   const { startJob, assets, uploads } = useStudio();
   const { t, n } = useI18n();
   return (name: string, request: GenRequest) => {
-    if (request.refs.some((ref) => uploads[ref.id] !== undefined)) { toast.error(t("upload_wait")); return; }
+    if (request.refs.some((ref) => uploads[ref.id] !== undefined)) { toast.error(t(request.refs.some((ref) => uploads[ref.id] === "failed") ? "upload_failed_fix" : "upload_wait")); return; }
     // A finished upload replaces the asset's local address with the stored one, so the job gets the current asset.
     const refs = request.refs.map((ref) => assets.find((asset) => asset.id === ref.id) ?? ref);
     if (startJob({ name, request: { ...request, refs } })) toast.success(t("job_started"));
@@ -56,6 +56,16 @@ export function useGenerate() {
 export function useUploading(refs: UserAsset[]): boolean {
   const { uploads } = useStudio();
   return refs.some((ref) => uploads[ref.id] !== undefined);
+}
+
+// Says why Generate is off: a file is still being sent, or one failed and has to be removed and sent again.
+export function UploadNotice({ refs }: { refs: UserAsset[] }) {
+  const { uploads } = useStudio();
+  const { t } = useI18n();
+  const states = refs.map((ref) => uploads[ref.id]).filter((state) => state !== undefined);
+  if (!states.length) return null;
+  const failed = states.includes("failed");
+  return <p role="status" className={`text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}>{t(failed ? "upload_failed_fix" : "upload_wait")}</p>;
 }
 
 // The request handed over by a result's "recreate" button: read once when the tool page opens, then cleared.

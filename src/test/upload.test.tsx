@@ -41,6 +41,31 @@ describe("upload without storage connected", () => {
   });
 });
 
+describe("upload to connected storage", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+  it("shows the real percent sent, reaches 100 only once storage confirms, and returns the stored address", async () => {
+    vi.stubEnv("VITE_UPLOAD_ENDPOINT", "/api/uploads");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ uploadUrl: "https://bucket.example.com/put", url: "/media/a.png" }) }));
+    let sent: FakeXhr | undefined;
+    class FakeXhr {
+      status = 0; upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+      onload?: () => void; onerror?: () => void; onabort?: () => void;
+      open() {} setRequestHeader() {} abort() { this.onabort?.(); }
+      send() { sent = this; }
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const seen: number[] = [];
+    const done = uploadFile(file(), (percent) => seen.push(percent), new AbortController().signal);
+    await waitFor(() => expect(sent).toBeDefined());
+    sent!.upload.onprogress?.({ lengthComputable: true, loaded: 4, total: 8 });
+    sent!.upload.onprogress?.({ lengthComputable: true, loaded: 8, total: 8 });
+    expect(seen).toEqual([50, 99]);
+    sent!.status = 200; sent!.onload?.();
+    await expect(done).resolves.toBe("/media/a.png");
+    expect(seen).toEqual([50, 99, 100]);
+  });
+});
+
 describe("references while uploading", () => {
   const wrapper = ({ children }: { children: ReactNode }) => <StudioProvider>{children}</StudioProvider>;
   let finish: (url: string | null) => void;

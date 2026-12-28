@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { PageHeader, FilterChips, AvailableToggle } from "@/components/studio/app-shell";
 import { ModelGlyph } from "@/components/studio/model-glyph";
-import { useGenerate, useRemake, useUploading, PromptBox, References, Choice, probeVideo, probeAudioDuration } from "@/components/studio/generator";
+import { useGenerate, useRemake, useUploading, UploadNotice, PromptBox, References, Choice, probeVideo, probeAudioDuration } from "@/components/studio/generator";
 import { Button } from "@/components/ui/button";
 import { useStudio } from "@/components/studio/store";
 import { VIDEO_MODELS, videoModelLabel, videoCost, videoDurationEnabled, visibleVideoModels, checkRefs, checkModeRefs, REF_VIDEO_MAX_BYTES, REF_AUDIO_MAX_BYTES, type GenRequest, type UserAsset, type VideoModeId } from "@/lib/studio";
@@ -207,7 +207,7 @@ function VideoGenerator() {
           <Choice label={t("duration")} value={dur} options={model.durations} onChange={setDurChoice} disabled={model.durations.filter((d) => !videoDurationEnabled(control, res, d))} fmt={(d) => t("seconds", { n: n(d) })} />
           <div className="flex justify-between border-t border-border pt-4 text-sm"><span className="text-muted-foreground">{t("est_cost")}</span><span>{t("n_credits", { n: n(cost) })}</span></div>
           {refIssue && <p role="alert" className="text-xs text-destructive">{t(refIssue.key, { n: n(refIssue.n) })}</p>}
-          {uploading && <p role="status" className="text-xs text-muted-foreground">{t("upload_wait")}</p>}
+          <UploadNotice refs={refs} />
           <Button size="lg" disabled={uploading || checkingRefs || refIssue !== null || !control.enabled || res === null || dur === null || !prompt.trim() || prompt.length > model.maxPromptChars} onClick={() => generate(videoModelLabel(model, lang), request)}>{t("generate")}</Button>
         </aside>
       </div>

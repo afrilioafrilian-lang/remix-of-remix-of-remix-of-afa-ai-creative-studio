@@ -166,3 +166,45 @@ Bagian ini adalah syarat dari pemilik untuk server (VPS/Cloudflare). Tampilan su
 - Tampilan membaca akun dari `user` di `src/components/studio/store.tsx` (`StudioProvider initialUser`). Setelah login tersambung, isi nilai itu dari sesi server dan sambungkan `signOut` ke penghapusan sesi; halaman Settings dan `/admin` tidak perlu diubah.
 - `/admin` hanya menyembunyikan kendali di tampilan. Status maintenance (model, resolusi, durasi, Genjutsu, Motion Control) harus disimpan global di server, dan setiap permintaan yang mengubahnya harus memeriksa ulang bahwa pemanggilnya admin. Permintaan generate juga harus menolak model/alat yang sedang maintenance.
 - Affiliate: komisi hanya dari top up pertama yang berhasil dari tiap orang yang diundang. Catat pengundang saat pendaftaran lewat `?ref=`, dan beri komisi sekali saja per akun undangan (tahan terhadap notifikasi pembayaran yang terkirim ganda); top up berikutnya tidak menghasilkan komisi.
+
+## 8. Upload media dengan loading 0–100% (R2)
+
+Tampilan sudah siap dan berlaku sama di Video Generator, Genjutsu, Motion Control, dan Aset. Yang belum ada hanya endpoint server yang memberi alamat upload ke R2.
+
+### Perilaku yang sudah ada di tampilan (jangan diubah)
+
+- Setiap file yang dipilih (gambar, video, audio) langsung muncul sebagai aset dengan loading 0–100% di atas thumbnail. Angka berasal dari byte yang benar-benar terkirim, bukan animasi.
+- 100% baru tampil setelah penyimpanan menjawab berhasil; selama pengiriman angka berhenti di 99%.
+- Tombol Generate mati selama ada referensi yang belum selesai atau gagal diunggah. File yang gagal harus dihapus lalu diunggah lagi.
+- File yang masih diunggah tidak muncul di pemilih "Pilih dari Aset".
+- Memilih dari Aset **tidak mengunggah ulang**: file sudah ada di R2, jadi referensi cukup memakai alamat file yang tersimpan dan langsung siap dipakai.
+- Menghapus aset yang masih diunggah membatalkan pengirimannya.
+- Kode: `src/lib/upload.ts` (pengiriman), `src/components/studio/store.tsx` (`uploadAssets`, `uploads`), `src/components/studio/upload-progress.tsx` (tampilan loading), `useUploading`/`UploadNotice`/`useGenerate` di `src/components/studio/generator.tsx` (kunci tombol Generate).
+
+### Yang harus dibuat di server
+
+1. Buat bucket R2 privat untuk file pengguna.
+2. Buat endpoint `POST` (misalnya `/api/uploads`) di Worker. Browser mengirim JSON `{ "name": string, "type": string, "size": number }`.
+3. Endpoint wajib: memeriksa sesi login, memeriksa ulang jenis file (image/video/audio) dan ukuran maksimal di server, membuat nama objek sendiri (jangan memakai nama dari browser sebagai kunci), lalu menjawab JSON:
+
+```json
+{
+  "uploadUrl": "https://<alamat presigned PUT ke R2>",
+  "url": "https://<alamat untuk membaca file setelah tersimpan>",
+  "headers": { "Content-Type": "image/png" }
+}
+```
+
+4. `uploadUrl` adalah presigned URL S3 (metode PUT) ke R2 dengan masa berlaku pendek. `url` boleh alamat `https://` atau alamat di situs sendiri yang diawali `/`; alamat lain ditolak oleh tampilan. `headers` harus sama persis dengan header yang ikut ditandatangani.
+5. Atur CORS bucket R2: izinkan asal `https://studio.afatech.sbs` (dan staging), metode `PUT`, dan header `Content-Type`. Tanpa ini browser menolak pengiriman dan file tampil "Gagal diunggah".
+6. Pasang alamat endpoint sebagai variabel build `VITE_UPLOAD_ENDPOINT`. Nilai ini publik; kunci akses R2 hanya disimpan sebagai secret Worker dan tidak boleh memakai awalan `VITE_`.
+7. Setelah upload berhasil, simpan metadata aset per pengguna (D1) agar daftar Aset bertahan setelah refresh; `url` yang dijawab endpoint menjadi alamat aset. Hapus otomatis mengikuti aturan masa simpan yang berlaku.
+8. Permintaan generate di server harus menolak referensi yang bukan alamat penyimpanan milik pengguna tersebut (misalnya alamat `blob:`), karena kunci di tampilan bukan pengaman.
+
+Selama `VITE_UPLOAD_ENDPOINT` kosong, file hanya dibaca di browser dan tidak dikirim ke mana pun, sehingga loading selesai hampir seketika.
+
+### Pemeriksaan setelah tersambung
+
+- Unggah gambar, video, dan audio dari keempat halaman dengan koneksi lambat: angka naik bertahap sampai 100%, dan Generate baru menyala setelah semuanya selesai.
+- Putuskan koneksi di tengah upload: file tampil "Gagal diunggah" dan Generate tetap mati sampai file dihapus.
+- Pilih file dari Aset: tidak ada permintaan upload baru di tab jaringan.

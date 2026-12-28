@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check } from "lucide-react";
 import { PageHeader } from "@/components/studio/app-shell";
-import { useGenerate, useRemake, useUploading, PromptBox, References, Choice, probeVideo } from "@/components/studio/generator";
+import { useGenerate, useRemake, useUploading, UploadNotice, PromptBox, References, Choice, probeVideo } from "@/components/studio/generator";
 import { Button } from "@/components/ui/button";
 import { GENJUTSU, genjutsuCost, genjutsuVideoOk, pickGenjutsuServer, ratioLabel, type GenRequest, type UserAsset } from "@/lib/studio";
 import { useI18n } from "@/lib/i18n";
@@ -99,7 +99,7 @@ function Genjutsu() {
             <p className="text-sm">{video ? t("seconds", { n: video.duration.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : <span className="text-muted-foreground">{t("gj_follows")}</span>}</p>
           </div>
           <div className="flex justify-between border-t border-border pt-4 text-sm"><span className="text-muted-foreground">{t("est_cost")}</span><span data-testid="gj-cost">{t("n_credits", { n: n(cost) })}</span></div>
-          {uploading && <p role="status" className="text-xs text-muted-foreground">{t("upload_wait")}</p>}
+          <UploadNotice refs={[...(video ? [video.asset] : []), ...images]} />
           <Button size="lg" disabled={uploading || server === null || !video || images.length === 0 || prompt.length > GENJUTSU.maxPromptChars} onClick={() => generate(serverName, request)}>{server === null ? t("maintenance") : t("generate")}</Button>
         </aside>
       </div>
