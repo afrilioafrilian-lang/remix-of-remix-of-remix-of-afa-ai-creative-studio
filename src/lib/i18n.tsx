@@ -240,7 +240,7 @@ export const DICT = {
   too_big_mb: ["{name}: ukuran melebihi {n} MB", "{name}: larger than {n} MB", "{name}: saiz melebihi {n} MB", "{name}: الحجم يتجاوز {n} ميغابايت", "{name}：文件超过 {n} MB"],
   uploading: ["Mengunggah", "Uploading", "Memuat naik", "جارٍ الرفع", "上传中"],
   upload_failed: ["Gagal diunggah", "Upload failed", "Gagal dimuat naik", "فشل الرفع", "上传失败"],
-  upload_failed_fix: ["Ada file yang gagal diunggah. Hapus file itu lalu unggah lagi.", "A file failed to upload. Remove it and upload it again.", "Ada fail yang gagal dimuat naik. Buang fail itu dan muat naik semula.", "فشل رفع أحد الملفات. احذفه ثم ارفعه مرة أخرى.", "有文件上传失败。请移除后重新上传。"],
+  upload_failed_fix: ["Ada file yang gagal diunggah. Tekan Coba lagi pada file itu, atau hapus.", "A file failed to upload. Tap Try again on that file, or remove it.", "Ada fail yang gagal dimuat naik. Tekan Cuba lagi pada fail itu, atau buang.", "فشل رفع أحد الملفات. اضغط «حاول مجددًا» على الملف أو احذفه.", "有文件上传失败。请点击该文件上的“重试”，或将其移除。"],
   upload_wait: ["Tunggu sampai semua file selesai diunggah", "Wait until every file has finished uploading", "Tunggu sehingga semua fail selesai dimuat naik", "انتظر حتى يكتمل رفع جميع الملفات", "请等待所有文件上传完成"],
   max_refs: ["Maksimal {n} file di bagian ini", "No more than {n} files here", "Maksimum {n} fail di bahagian ini", "الحد الأقصى هنا {n} ملفات", "此处最多 {n} 个文件"],
   gj_video_long: ["{name}: durasi melebihi {n} detik", "{name}: longer than {n} seconds", "{name}: tempoh melebihi {n} saat", "{name}: المدة تتجاوز {n} ثانية", "{name}：时长超过 {n} 秒"],

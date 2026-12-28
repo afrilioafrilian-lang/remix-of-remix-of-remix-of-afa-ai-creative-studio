@@ -21,6 +21,8 @@ type Store = {
   uploads: Record<string, UploadState>;
   // Adds the files as assets right away and sends them in the background.
   uploadAssets: (files: { file: File; kind: MediaKind }[]) => UserAsset[];
+  // Sends a failed file again, without the user picking it a second time.
+  retryUpload: (id: string) => void;
   videoControls: VideoControls;
   genjutsuEnabled: boolean;
   genjutsuServers: Record<number, boolean>;
@@ -48,6 +50,22 @@ export function StudioProvider({ children, initialUser = null, initialGallery = 
   const [assets, setAssets] = useState<UserAsset[]>([]);
   const [uploads, setUploads] = useState<Record<string, UploadState>>({});
   const sending = useRef(new Map<string, AbortController>());
+  // The picked files of uploads not yet stored, kept so a failed one can be sent again.
+  const files = useRef(new Map<string, File>());
+  const send = (id: string, file: File) => {
+    const controller = new AbortController();
+    sending.current.set(id, controller);
+    const report = (percent: number) => setUploads((current) => typeof current[id] !== "number" || current[id] === percent ? current : { ...current, [id]: percent });
+    uploadFile(file, report, controller.signal)
+      .then((url) => {
+        if (controller.signal.aborted) return;
+        if (url) setAssets((current) => current.map((item) => (item.id === id ? { ...item, url } : item)));
+        files.current.delete(id);
+        endUpload(id);
+      })
+      .catch(() => { if (!controller.signal.aborted) setUploads((current) => (current[id] === undefined ? current : { ...current, [id]: "failed" })); })
+      .finally(() => { if (sending.current.get(id) === controller) sending.current.delete(id); });
+  };
   const endUpload = (id: string) => setUploads((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
   const [videoControls, setVideoControls] = useState<VideoControls>(defaultVideoControls);
   const [genjutsuEnabled, setGenjutsuEnabled] = useState(true);
@@ -69,24 +87,18 @@ export function StudioProvider({ children, initialUser = null, initialGallery = 
     removeJob: (id) => setJobs((current) => current.filter((job) => job.id !== id)),
     assets,
     uploads,
-    uploadAssets: (files) => {
-      const created = files.map(({ file, kind }): UserAsset => ({ id: crypto.randomUUID(), kind, name: file.name, url: URL.createObjectURL(file), size: file.size, createdAt: Date.now() }));
+    uploadAssets: (picked) => {
+      const created = picked.map(({ file, kind }): UserAsset => ({ id: crypto.randomUUID(), kind, name: file.name, url: URL.createObjectURL(file), size: file.size, createdAt: Date.now() }));
       setAssets((current) => [...created, ...current]);
       setUploads((current) => ({ ...current, ...Object.fromEntries(created.map((asset) => [asset.id, 0])) }));
-      created.forEach((asset, index) => {
-        const controller = new AbortController();
-        sending.current.set(asset.id, controller);
-        const report = (percent: number) => setUploads((current) => typeof current[asset.id] !== "number" || current[asset.id] === percent ? current : { ...current, [asset.id]: percent });
-        uploadFile(files[index]!.file, report, controller.signal)
-          .then((url) => {
-            if (controller.signal.aborted) return;
-            if (url) setAssets((current) => current.map((item) => (item.id === asset.id ? { ...item, url } : item)));
-            endUpload(asset.id);
-          })
-          .catch(() => { if (!controller.signal.aborted) setUploads((current) => (current[asset.id] === undefined ? current : { ...current, [asset.id]: "failed" })); })
-          .finally(() => sending.current.delete(asset.id));
-      });
+      created.forEach((asset, index) => { const file = picked[index]!.file; files.current.set(asset.id, file); send(asset.id, file); });
       return created;
+    },
+    retryUpload: (id) => {
+      const file = files.current.get(id);
+      if (!file || sending.current.has(id) || uploads[id] !== "failed") return;
+      setUploads((current) => (current[id] === "failed" ? { ...current, [id]: 0 } : current));
+      send(id, file);
     },
     videoControls: fillVideoControls(videoControls),
     genjutsuEnabled, motionEnabled, motionModels, setGenjutsuEnabled, setMotionEnabled,
@@ -97,6 +109,7 @@ export function StudioProvider({ children, initialUser = null, initialGallery = 
     removeGallery: (id) => setGallery((g) => g.filter((i) => i.id !== id)),
     removeAsset: (id) => {
       sending.current.get(id)?.abort();
+      files.current.delete(id);
       endUpload(id);
       setAssets((s) => s.filter((i) => i.id !== id));
     },

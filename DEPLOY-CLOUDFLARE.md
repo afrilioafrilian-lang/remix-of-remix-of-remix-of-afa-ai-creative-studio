@@ -175,7 +175,9 @@ Tampilan sudah siap dan berlaku sama di Video Generator, Genjutsu, Motion Contro
 
 - Setiap file yang dipilih (gambar, video, audio) langsung muncul sebagai aset dengan loading 0–100% di atas thumbnail. Angka berasal dari byte yang benar-benar terkirim, bukan animasi.
 - 100% baru tampil setelah penyimpanan menjawab berhasil; selama pengiriman angka berhenti di 99%.
-- Tombol Generate mati selama ada referensi yang belum selesai atau gagal diunggah. File yang gagal harus dihapus lalu diunggah lagi.
+- Tombol Generate mati selama ada referensi yang belum selesai atau gagal diunggah.
+- Upload yang gagal atau diam tanpa kemajuan selama 60 detik diulang otomatis; total 3 percobaan, tiap percobaan meminta alamat upload baru ke endpoint. Penolakan dari endpoint (kode 4xx selain 408/429, misalnya file terlalu besar atau sesi habis) tidak diulang. Angkanya ada di `UPLOAD` pada `src/lib/upload.ts`.
+- Jika tetap gagal, thumbnail menampilkan tanda seru merah dan tombol "Coba lagi" yang mengirim ulang file yang sama; pengguna juga bisa menghapusnya.
 - File yang masih diunggah tidak muncul di pemilih "Pilih dari Aset".
 - Memilih dari Aset **tidak mengunggah ulang**: file sudah ada di R2, jadi referensi cukup memakai alamat file yang tersimpan dan langsung siap dipakai.
 - Menghapus aset yang masih diunggah membatalkan pengirimannya.
@@ -206,5 +208,6 @@ Selama `VITE_UPLOAD_ENDPOINT` kosong, file hanya dibaca di browser dan tidak dik
 ### Pemeriksaan setelah tersambung
 
 - Unggah gambar, video, dan audio dari keempat halaman dengan koneksi lambat: angka naik bertahap sampai 100%, dan Generate baru menyala setelah semuanya selesai.
-- Putuskan koneksi di tengah upload: file tampil "Gagal diunggah" dan Generate tetap mati sampai file dihapus.
+- Putuskan koneksi di tengah upload: setelah percobaan otomatis habis, file menampilkan tanda seru dan "Coba lagi", dan Generate tetap mati. Sambungkan lagi lalu tekan "Coba lagi": upload selesai tanpa memilih file ulang.
+- Endpoint harus aman dipanggil berulang untuk file yang sama (objek dari percobaan yang gagal tidak boleh menjadi aset ganda).
 - Pilih file dari Aset: tidak ada permintaan upload baru di tab jaringan.

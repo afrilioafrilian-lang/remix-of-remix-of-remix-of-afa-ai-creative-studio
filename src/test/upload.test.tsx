@@ -43,26 +43,72 @@ describe("upload without storage connected", () => {
 
 describe("upload to connected storage", () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
-  it("shows the real percent sent, reaches 100 only once storage confirms, and returns the stored address", async () => {
-    vi.stubEnv("VITE_UPLOAD_ENDPOINT", "/api/uploads");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ uploadUrl: "https://bucket.example.com/put", url: "/media/a.png" }) }));
-    let sent: FakeXhr | undefined;
+  const ticket = { ok: true, json: async () => ({ uploadUrl: "https://bucket.example.com/put", url: "/media/a.png" }) };
+  const quick = { attempts: 3, stallMs: 5000, retryDelayMs: 0 };
+  // Stands in for the browser's sender: the test decides when bytes move and how each try ends.
+  const fakeStorage = () => {
+    const tries: FakeXhr[] = [];
     class FakeXhr {
       status = 0; upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
       onload?: () => void; onerror?: () => void; onabort?: () => void;
       open() {} setRequestHeader() {} abort() { this.onabort?.(); }
-      send() { sent = this; }
+      send() { tries.push(this); }
     }
+    vi.stubEnv("VITE_UPLOAD_ENDPOINT", "/api/uploads");
     vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    return tries;
+  };
+
+  it("shows the real percent sent, reaches 100 only once storage confirms, and returns the stored address", async () => {
+    const tries = fakeStorage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ticket));
     const seen: number[] = [];
-    const done = uploadFile(file(), (percent) => seen.push(percent), new AbortController().signal);
-    await waitFor(() => expect(sent).toBeDefined());
-    sent!.upload.onprogress?.({ lengthComputable: true, loaded: 4, total: 8 });
-    sent!.upload.onprogress?.({ lengthComputable: true, loaded: 8, total: 8 });
+    const done = uploadFile(file(), (percent) => seen.push(percent), new AbortController().signal, quick);
+    await waitFor(() => expect(tries).toHaveLength(1));
+    tries[0]!.upload.onprogress?.({ lengthComputable: true, loaded: 4, total: 8 });
+    tries[0]!.upload.onprogress?.({ lengthComputable: true, loaded: 8, total: 8 });
     expect(seen).toEqual([50, 99]);
-    sent!.status = 200; sent!.onload?.();
+    tries[0]!.status = 200; tries[0]!.onload?.();
     await expect(done).resolves.toBe("/media/a.png");
     expect(seen).toEqual([50, 99, 100]);
+  });
+
+  it("tries again by itself when the connection drops, up to 3 tries", async () => {
+    const tries = fakeStorage();
+    const fetcher = vi.fn().mockResolvedValue(ticket); vi.stubGlobal("fetch", fetcher);
+    const done = uploadFile(file(), () => {}, new AbortController().signal, quick);
+    await waitFor(() => expect(tries).toHaveLength(1));
+    tries[0]!.onerror?.();
+    await waitFor(() => expect(tries).toHaveLength(2));
+    tries[1]!.onerror?.();
+    await waitFor(() => expect(tries).toHaveLength(3));
+    tries[2]!.status = 200; tries[2]!.onload?.();
+    await expect(done).resolves.toBe("/media/a.png");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails after the third failed try", async () => {
+    const tries = fakeStorage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ticket));
+    const done = uploadFile(file(), () => {}, new AbortController().signal, quick);
+    const failed = expect(done).rejects.toThrow("upload_failed");
+    for (const n of [1, 2, 3]) { await waitFor(() => expect(tries).toHaveLength(n)); tries[n - 1]!.onerror?.(); }
+    await failed;
+    expect(tries).toHaveLength(3);
+  });
+
+  it("counts an upload that stops moving as failed instead of loading forever", async () => {
+    const tries = fakeStorage();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ticket));
+    await expect(uploadFile(file(), () => {}, new AbortController().signal, { attempts: 2, stallMs: 30, retryDelayMs: 0 })).rejects.toThrow("upload_failed");
+    expect(tries).toHaveLength(2);
+  });
+
+  it("does not try again when storage refuses the file", async () => {
+    fakeStorage();
+    const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 413 }); vi.stubGlobal("fetch", fetcher);
+    await expect(uploadFile(file(), () => {}, new AbortController().signal, quick)).rejects.toThrow("upload_failed");
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -115,5 +161,17 @@ describe("references while uploading", () => {
     expect(hook.result.current.uploading).toBe(true);
     act(() => hook.result.current.studio.removeAsset(id));
     expect(hook.result.current.uploading).toBe(false);
+  });
+
+  it("sends a failed file again from the retry button, without picking it again", async () => {
+    const { hook, id } = setup();
+    await act(async () => { fail(); });
+    await waitFor(() => expect(hook.result.current.studio.uploads[id]).toBe("failed"));
+    act(() => hook.result.current.studio.retryUpload(id));
+    await waitFor(() => expect(hook.result.current.studio.uploads[id]).toBe(0));
+    expect(hook.result.current.uploading).toBe(true);
+    await act(async () => { finish(null); });
+    await waitFor(() => expect(hook.result.current.uploading).toBe(false));
+    expect(hook.result.current.studio.assets).toHaveLength(1);
   });
 });

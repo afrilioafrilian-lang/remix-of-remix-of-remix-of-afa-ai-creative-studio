@@ -22,9 +22,17 @@ export function uploadTicket(data: unknown): UploadTicket {
   return { uploadUrl: ticket["uploadUrl"], url: ticket["url"], headers: Object.fromEntries(headers) };
 }
 
+// How hard an upload tries before it is shown as failed. A stall is no byte sent for stallMs.
+export const UPLOAD = { attempts: 3, stallMs: 60_000, retryDelayMs: 1500 };
+export type UploadLimits = typeof UPLOAD;
+
+// Trying again cannot help when the storage endpoint refused the file itself (too big, wrong type, signed out).
+class Refused extends Error {}
+
 // fetch cannot report how much of a body was sent, so the file itself goes through XMLHttpRequest.
 function sendFile(ticket: UploadTicket, file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new Error("upload_aborted")); return; }
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", ticket.uploadUrl);
     for (const [name, value] of Object.entries(ticket.headers)) xhr.setRequestHeader(name, value);
@@ -37,6 +45,35 @@ function sendFile(ticket: UploadTicket, file: File, onProgress: (percent: number
     xhr.send(file);
   });
 }
+
+// One try: asks where to put the file, then sends it. Gives up when nothing moves for stallMs.
+async function sendOnce(endpoint: string, file: File, onProgress: (percent: number) => void, signal: AbortSignal, stallMs: number): Promise<string> {
+  const attempt = new AbortController();
+  const stop = () => attempt.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  let timer = setTimeout(stop, stallMs);
+  const moved = (percent?: number) => { clearTimeout(timer); timer = setTimeout(stop, stallMs); if (percent !== undefined) onProgress(percent); };
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ name: file.name, type: file.type, size: file.size }), signal: attempt.signal,
+    });
+    if (!response.ok) throw response.status >= 500 || response.status === 408 || response.status === 429 ? new Error("upload_failed") : new Refused("upload_failed");
+    const ticket = uploadTicket(await response.json());
+    moved();
+    await sendFile(ticket, file, moved, attempt.signal);
+    return ticket.url;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal.addEventListener("abort", done, { once: true });
+});
 
 // Without storage connected the file stays in this browser: reading it through confirms it is whole and usable.
 async function readLocally(file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<void> {
@@ -53,20 +90,25 @@ async function readLocally(file: File, onProgress: (percent: number) => void, si
 }
 
 // Resolves with the stored file's address, or null when no storage is connected and the file stays local.
-export async function uploadFile(file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<string | null> {
+// A failed or stalled try is repeated by itself; it rejects only once every try failed or the upload was cancelled.
+export async function uploadFile(file: File, onProgress: (percent: number) => void, signal: AbortSignal, limits: UploadLimits = UPLOAD): Promise<string | null> {
   const endpoint = import.meta.env["VITE_UPLOAD_ENDPOINT"] as string | undefined;
   if (!endpoint) {
     await readLocally(file, onProgress, signal);
     onProgress(100);
     return null;
   }
-  const response = await fetch(endpoint, {
-    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-    body: JSON.stringify({ name: file.name, type: file.type, size: file.size }), signal,
-  });
-  if (!response.ok) throw new Error("upload_failed");
-  const ticket = uploadTicket(await response.json());
-  await sendFile(ticket, file, onProgress, signal);
-  onProgress(100);
-  return ticket.url;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const url = await sendOnce(endpoint, file, onProgress, signal, limits.stallMs);
+      onProgress(100);
+      return url;
+    } catch (error) {
+      if (signal.aborted) throw new Error("upload_aborted");
+      if (attempt >= limits.attempts || error instanceof Refused) throw new Error("upload_failed");
+      onProgress(0);
+      await pause(limits.retryDelayMs, signal);
+      if (signal.aborted) throw new Error("upload_aborted");
+    }
+  }
 }
