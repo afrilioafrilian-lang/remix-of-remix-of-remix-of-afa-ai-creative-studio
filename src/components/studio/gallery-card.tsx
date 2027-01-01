@@ -3,12 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { GENJUTSU, MOTION_CONTROL, TOOL_ROUTE, VIDEO_MODELS, videoModelLabel, expiry, type GalleryItem, type MediaKind, type UserAsset } from "@/lib/studio";
+import { TOOL_ROUTE, requestLabel, expiry, type GalleryItem, type MediaKind, type UserAsset } from "@/lib/studio";
 import { useI18n } from "@/lib/i18n";
 import { useStudio } from "./store";
 
 // The images, videos and audio a result was generated from; nothing when it used none.
-function UsedReferences({ refs }: { refs: UserAsset[] }) {
+export function UsedReferences({ refs }: { refs: UserAsset[] }) {
   const { t } = useI18n();
   if (refs.length === 0) return null;
   const of = (kind: MediaKind) => refs.filter((ref) => ref.kind === kind);
@@ -30,11 +30,7 @@ export function GalleryCard({ item }: { item: GalleryItem }) {
   const { t, n, locale, lang } = useI18n();
   const navigate = useNavigate();
   const exp = expiry(item.createdAt, Date.now());
-  const model = VIDEO_MODELS.find((m) => m.id === item.modelId) ?? MOTION_CONTROL.models.find((m) => m.id === item.modelId);
-  const server = item.request?.settings.server;
-  const name = model ? videoModelLabel(model, lang)
-    : item.request?.tool === "genjutsu" ? `${GENJUTSU.name}${server ? ` · ${t("server_number", { n: server })}` : ""}`
-    : null;
+  const name = requestLabel(item.request ?? { tool: "video", modelId: item.modelId, prompt: item.prompt, refs: [], settings: {} }, lang);
   const copy = () => navigator.clipboard.writeText(item.prompt).then(() => toast.success(t("prompt_copied")));
   // Recreate opens the tool the result came from with the same model, settings, prompt and references.
   const remake = () => {
@@ -50,7 +46,7 @@ export function GalleryCard({ item }: { item: GalleryItem }) {
           {item.kind === "video" ? <video src={item.url} preload="none" className="h-full w-full object-cover" /> : <img src={item.url} alt={item.prompt} loading="lazy" className="h-full w-full object-cover" />}
           {item.kind === "video" && <Play className="absolute start-3 top-3 h-4 w-4" />}
           {item.favorite && <Heart className="absolute end-3 top-3 h-4 w-4 fill-foreground" />}
-          <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-background/90 p-3 text-xs text-muted-foreground">{name && `${name} · `}{new Date(item.createdAt).toLocaleDateString(locale)}</div>
+          <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-background/90 p-3 text-xs text-muted-foreground">{name && `${t("made_with", { name })} · `}{new Date(item.createdAt).toLocaleDateString(locale)}</div>
         </button>
       </DialogTrigger>
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-xl">

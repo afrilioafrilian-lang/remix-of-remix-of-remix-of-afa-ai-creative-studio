@@ -356,37 +356,56 @@ export function videoDurationEnabled(control: VideoModelControl, resolution: str
   return resolution !== null && control.resolutions[resolution] === true && control.durations[resolution]?.[duration] === true;
 }
 
-// Genjutsu swaps the character in one reference video; its limits live only here.
+// Genjutsu swaps the character in one reference video; each server's limits and prices live only here.
 // Credits are a flat price per video, whatever its length.
-export const GENJUTSU = {
-  name: "Genjutsu",
-  maxVideoSeconds: 30,
-  maxImages: 10,
-  maxPromptChars: 10000,
-  // Each server has its own ON/OFF flag; limits and prices are the same on all of them.
-  servers: [1, 2, 3],
-  resolutions: [
-    { id: "720p", credits: 400 },
-    { id: "1080p", credits: 500 },
-  ],
-} as const;
+export type GenjutsuRules = {
+  minVideoSeconds: number;
+  maxVideoSeconds: number;
+  maxImages: number;
+  // Empty: the result follows the reference video's own ratio.
+  ratios: string[];
+  resolutions: { id: string; credits: number }[];
+  // Recommended smallest side of the reference video, told to the user; null when there is none.
+  minVideoSide: number | null;
+};
+export type GenjutsuServerId = 1 | 2 | 3;
+const GENJUTSU_RATIOS = ["21:9", "16:9", "9:16", "4:3", "3:4", "1:1"];
+const GENJUTSU_RULES: Record<GenjutsuServerId, GenjutsuRules> = {
+  1: { minVideoSeconds: 3, maxVideoSeconds: 15, maxImages: 10, ratios: GENJUTSU_RATIOS, resolutions: [{ id: "1080p", credits: 250 }], minVideoSide: 720 },
+  2: { minVideoSeconds: 3, maxVideoSeconds: 30, maxImages: 5, ratios: GENJUTSU_RATIOS, resolutions: [{ id: "1080p", credits: 500 }], minVideoSide: 720 },
+  3: { minVideoSeconds: 0, maxVideoSeconds: 30, maxImages: 10, ratios: [], resolutions: [{ id: "720p", credits: 400 }, { id: "1080p", credits: 500 }], minVideoSide: null },
+};
+export const GENJUTSU = { name: "Genjutsu", maxPromptChars: 10000, servers: [1, 2, 3] as const, rules: GENJUTSU_RULES };
 
-export function genjutsuCost(resolution: string): number {
-  return GENJUTSU.resolutions.find((r) => r.id === resolution)?.credits ?? 0;
+export function genjutsuRules(server: number | null | undefined): GenjutsuRules {
+  return GENJUTSU_RULES[GENJUTSU.servers.find((id) => id === server) ?? 1];
+}
+
+export function genjutsuCost(server: number | null | undefined, resolution: string | undefined): number {
+  return genjutsuRules(server).resolutions.find((r) => r.id === resolution)?.credits ?? 0;
 }
 
 // Keeps the chosen server while it is on, otherwise the first one that is; null when none can be used.
-export function pickGenjutsuServer(chosen: number, toolEnabled: boolean, servers: Record<number, boolean>): number | null {
+export function pickGenjutsuServer(chosen: number, toolEnabled: boolean, servers: Record<number, boolean>): GenjutsuServerId | null {
   if (!toolEnabled) return null;
-  return servers[chosen] === true ? chosen : GENJUTSU.servers.find((server) => servers[server] === true) ?? null;
+  return GENJUTSU.servers.find((server) => server === chosen && servers[server] === true) ?? GENJUTSU.servers.find((server) => servers[server] === true) ?? null;
 }
 
 export function videoLengthOk(seconds: number, max: number): boolean {
   return Number.isFinite(seconds) && seconds > 0 && seconds <= max;
 }
 
-export function genjutsuVideoOk(seconds: number): boolean {
-  return videoLengthOk(seconds, GENJUTSU.maxVideoSeconds);
+// Why a reference video cannot be used on a server as it is: too long is fixed by trimming, too short is not.
+export function genjutsuVideoIssue(seconds: number, rules: GenjutsuRules): "long" | "short" | null {
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds < rules.minVideoSeconds) return "short";
+  return seconds > rules.maxVideoSeconds ? "long" : null;
+}
+
+// The offered ratio closest to a picture's own shape, so a vertical video is not turned into a wide one unnoticed.
+export function nearestRatio(width: number, height: number, ratios: string[]): string | null {
+  if (!(width > 0 && height > 0)) return null;
+  const off = (ratio: string) => { const [w = 1, h = 1] = ratio.split(":").map(Number); return Math.abs(Math.log((w / h) / (width / height))); };
+  return [...ratios].sort((a, b) => off(a) - off(b))[0] ?? null;
 }
 
 // Motion Control makes the character in one photo follow the movement in one reference video.
@@ -455,7 +474,22 @@ export type GenSettings = { mode?: VideoModeId; ratio?: string; resolution?: str
 // Everything a generation used, so its result can show the references and be recreated with the same input.
 export type GenRequest = { tool: GenTool; modelId: string; prompt: string; refs: UserAsset[]; settings: GenSettings };
 export const TOOL_ROUTE = { video: "/video", genjutsu: "/genjutsu", motion: "/motion" } as const satisfies Record<GenTool, string>;
-export type GenJob = { id: string; name: string; startedAt: number; request: GenRequest };
+export type GenJob = { id: string; name: string; startedAt: number; request: GenRequest; email?: string | null; credits?: number };
+
+// The model a request used, as shown to people: "Muse 2", "Genjutsu · Server 1".
+export function requestLabel(request: GenRequest, lang: Lang): string | null {
+  if (request.tool === "genjutsu") return request.settings.server ? `${GENJUTSU.name} · ${translate(lang, "server_number", { n: request.settings.server })}` : GENJUTSU.name;
+  const model = VIDEO_MODELS.find((m) => m.id === request.modelId) ?? MOTION_CONTROL.models.find((m) => m.id === request.modelId);
+  return model ? videoModelLabel(model, lang) : null;
+}
+
+// What a request costs in credits, from the same price lists the tool pages show.
+export function requestCost({ tool, modelId, settings }: GenRequest): number {
+  if (tool === "genjutsu") return genjutsuCost(settings.server, settings.resolution);
+  if (tool === "motion") return motionCost(modelId);
+  const model = VIDEO_MODELS.find((m) => m.id === modelId);
+  return model && settings.duration !== undefined ? videoCost(model, settings.duration, settings.resolution) : 0;
+}
 
 // A job still unfinished at the timeout counts as failed and frees its slot.
 export function jobFailed(job: GenJob, now: number): boolean {

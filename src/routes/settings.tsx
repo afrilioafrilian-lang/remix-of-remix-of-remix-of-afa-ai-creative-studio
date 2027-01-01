@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { ChevronRight, CircleUserRound, CreditCard, Gift, KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, ChevronRight, CircleUserRound, CreditCard, Gift, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/studio/app-shell";
 import { AuthDialog } from "@/components/studio/auth-dialog";
 import { useStudio } from "@/components/studio/store";
@@ -45,13 +45,16 @@ function SettingsPage() {
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
           </Link>
         ))}
-        {isAdmin(user?.email) && (
-          <Link to="/admin" className={ROW}>
-            <ShieldCheck className="h-5 w-5 shrink-0 text-silver" aria-hidden="true" />
-            <span className="min-w-0"><span className="block font-medium">{t("admin_panel")}</span><span className="block text-sm text-muted-foreground">{t("admin_panel_text")}</span></span>
+        {isAdmin(user?.email) && ([
+          { to: "/admin/live", icon: Activity, label: t("live_title"), text: t("live_sub") },
+          { to: "/admin", icon: ShieldCheck, label: t("admin_panel"), text: t("admin_panel_text") },
+        ] as const).map(({ to, icon: Icon, label, text }) => (
+          <Link key={to} to={to} className={ROW}>
+            <Icon className="h-5 w-5 shrink-0 text-silver" aria-hidden="true" />
+            <span className="min-w-0"><span className="block font-medium">{label}</span><span className="block text-sm text-muted-foreground">{text}</span></span>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
           </Link>
-        )}
+        ))}
       </nav>
       <AuthDialog open={auth} onOpenChange={setAuth} />
     </div>

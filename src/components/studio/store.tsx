@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { canStartJob, defaultVideoControls, fillVideoControls, GENJUTSU, MOTION_CONTROL, type GenJob, type GenRequest, type GalleryItem, type MediaKind, type UserAsset, type VideoControls } from "@/lib/studio";
+import { canStartJob, defaultVideoControls, fillVideoControls, GENJUTSU, MOTION_CONTROL, type GenJob, type GenRequest, type GalleryItem, type MediaKind, type UserAsset, requestCost, type VideoControls } from "@/lib/studio";
 import { uploadFile, type UploadState } from "@/lib/upload";
 
 export type StudioUser = { email: string };
@@ -9,6 +9,8 @@ type Store = {
   user: StudioUser | null;
   signOut: () => void;
   gallery: GalleryItem[];
+  // Every generation started in this browser, for the admin's Live generate page; cards the user removed stay here.
+  generates: GenJob[];
   // Generations in progress. startJob returns false when the user already runs the maximum.
   jobs: GenJob[];
   startJob: (job: { name: string; request: GenRequest }) => boolean;
@@ -46,7 +48,9 @@ export function StudioProvider({ children, initialUser = null, initialGallery = 
   const [user, setUser] = useState<StudioUser | null>(initialUser);
   const [gallery, setGallery] = useState<GalleryItem[]>(initialGallery);
   const [remake, setRemake] = useState<GenRequest | null>(null);
-  const [jobs, setJobs] = useState<GenJob[]>([]);
+  const [generates, setGenerates] = useState<GenJob[]>([]);
+  const [removedJobs, setRemovedJobs] = useState<string[]>([]);
+  const jobs = generates.filter((job) => !removedJobs.includes(job.id));
   const [assets, setAssets] = useState<UserAsset[]>([]);
   const [uploads, setUploads] = useState<Record<string, UploadState>>({});
   const sending = useRef(new Map<string, AbortController>());
@@ -76,15 +80,16 @@ export function StudioProvider({ children, initialUser = null, initialGallery = 
     user,
     signOut: () => setUser(null),
     gallery,
+    generates,
     jobs,
     startJob: (job) => {
       const now = Date.now();
       if (!canStartJob(jobs, now)) return false;
-      setJobs((current) => [{ ...job, id: crypto.randomUUID(), startedAt: now }, ...current]);
+      setGenerates((current) => [{ ...job, id: crypto.randomUUID(), startedAt: now, email: user?.email ?? null, credits: requestCost(job.request) }, ...current]);
       return true;
     },
     remake, setRemake,
-    removeJob: (id) => setJobs((current) => current.filter((job) => job.id !== id)),
+    removeJob: (id) => setRemovedJobs((current) => [...current, id]),
     assets,
     uploads,
     uploadAssets: (picked) => {

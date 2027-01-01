@@ -12,7 +12,7 @@ import { ReferenceCards } from "./reference-cards";
 import { sortReferences } from "@/lib/reference-labels";
 import { UploadProgress } from "./upload-progress";
 
-const MAX_BYTES = 50 * 1024 * 1024;
+export const MAX_BYTES = 50 * 1024 * 1024;
 
 // Reads length and size from the file itself, in the browser, before it is accepted.
 export function probeVideo(url: string): Promise<{ duration: number; width: number; height: number }> {
@@ -92,7 +92,7 @@ export function PromptBox({ prompt, setPrompt, max = 2000 }: { prompt: string; s
   );
 }
 
-export function References({ refs, setRefs, accept, title, hint, max, videoImportMaxSeconds, previewable = false, numbered = false, maxBytes = {}, countLimits }: { refs: UserAsset[]; setRefs: (r: UserAsset[]) => void | Promise<void>; accept: UserAsset["kind"][]; title?: string; hint?: string; max?: number; videoImportMaxSeconds?: number; previewable?: boolean; numbered?: boolean; maxBytes?: Partial<Record<UserAsset["kind"], number>>; countLimits?: Partial<Record<UserAsset["kind"], number>> }) {
+export function References({ refs, setRefs, accept, title, hint, max, videoImportMaxSeconds, previewable = false, numbered = false, maxBytes = {}, countLimits, takeFiles, children }: { refs: UserAsset[]; setRefs: (r: UserAsset[]) => void | Promise<void>; accept: UserAsset["kind"][]; title?: string; hint?: string; max?: number; videoImportMaxSeconds?: number; previewable?: boolean; numbered?: boolean; maxBytes?: Partial<Record<UserAsset["kind"], number>>; countLimits?: Partial<Record<UserAsset["kind"], number>>; takeFiles?: (files: File[]) => void; children?: React.ReactNode }) {
   const { assets, uploads, uploadAssets } = useStudio();
   const { t, n } = useI18n();
   const input = useRef<HTMLInputElement>(null);
@@ -113,7 +113,10 @@ export function References({ refs, setRefs, accept, title, hint, max, videoImpor
       if (f.size > limit) { toast.error(limit === MAX_BYTES ? t("too_big", { name: f.name }) : t("too_big_mb", { name: f.name, n: Math.round(limit / 1048576) })); continue; }
       out.push({ file: f, kind });
     }
-    if (out.length) add(uploadAssets(out));
+    if (!out.length) return;
+    // A page that checks files before they are sent takes over from here.
+    if (takeFiles) takeFiles(out.map(({ file }) => file));
+    else add(uploadAssets(out));
   };
   // Assets already stored need no upload; ones still uploading cannot be picked yet.
   const usable = assets.filter((a) => accept.includes(a.kind) && uploads[a.id] === undefined);
@@ -174,6 +177,7 @@ export function References({ refs, setRefs, accept, title, hint, max, videoImpor
           ))}
         </div>
       )}
+      {children}
     </div>
   );
 }

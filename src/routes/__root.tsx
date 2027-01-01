@@ -132,7 +132,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <LangProvider>
-      <StudioProvider>
+      <StudioProvider initialUser={{ email: "afatechsupport@gmail.com" }}>
         <AppShell>
           <Outlet />
         </AppShell>
